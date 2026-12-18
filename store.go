@@ -71,6 +71,7 @@ type Settings struct {
 	AssetDir    string `json:"assetDir"`
 	GeoIPURL    string `json:"geoipUrl"`
 	GeoSiteURL  string `json:"geositeUrl"`
+	DlcURL      string `json:"dlcUrl"`
 	AutoStart   bool   `json:"autoStart"`
 	Enabled     bool   `json:"enabled"` // desired running state
 }
@@ -111,6 +112,7 @@ func defaults() Data {
 			LogLevel: "warning", XrayBin: "", AssetDir: "/usr/share/xray",
 			GeoIPURL:   "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geoip.dat",
 			GeoSiteURL: "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat",
+			DlcURL:     "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat",
 			AutoStart:  true,
 		},
 		Groups: []Group{{ID: "main", Name: "Main", Strategy: "leastPing"}},
@@ -132,6 +134,9 @@ func OpenStore(path string) (*Store, string, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, "", err
+	}
+	if s.D.Settings.DlcURL == "" {
+		s.D.Settings.DlcURL = defaults().Settings.DlcURL
 	}
 	initial := ""
 	if s.D.PassHash == "" {

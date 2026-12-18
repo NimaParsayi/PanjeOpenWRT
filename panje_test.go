@@ -43,14 +43,14 @@ func TestBuildXray(t *testing.T) {
 		d.Groups[0].Nodes = append(d.Groups[0].Nodes, n.ID)
 	}
 	d.Groups = append(d.Groups, Group{ID: "rr", Name: "RR", Strategy: "roundRobin", Nodes: d.Groups[0].Nodes})
-	d.Rules = append([]Rule{{ID: "x", Enabled: true, Match: "netflix.com\n1.2.3.0/24\nport:8080", Target: "rr"}}, d.Rules...)
+	d.Rules = append([]Rule{{ID: "x", Enabled: true, Match: "netflix.com\n1.2.3.0/24\nport:8080\next:dlc.dat:category-games", Target: "rr"}}, d.Rules...)
 	cfg, err := BuildXray(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(cfg)
 	s := string(b)
-	for _, want := range []string{`"balancerTag":"b-rr"`, `"balancerTag":"b-main"`, `"domain:netflix.com"`, `"geoip:ir"`, `"observatory"`, `"mark":255`, `"tproxy"`, `"dns-in"`, `"dns-out"`} {
+	for _, want := range []string{`"balancerTag":"b-rr"`, `"balancerTag":"b-main"`, `"domain:netflix.com"`, `"ext:dlc.dat:category-games"`, `"geoip:ir"`, `"observatory"`, `"mark":255`, `"tproxy"`, `"dns-in"`, `"dns-out"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("config missing %s", want)
 		}

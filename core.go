@@ -330,22 +330,34 @@ func (c *Core) UpdateSub(id string) (bool, error) {
 func (c *Core) UpdateGeo() error {
 	s := c.st.Snapshot().Settings
 	_ = os.MkdirAll(s.AssetDir, 0o755)
-	for name, u := range map[string]string{"geoip.dat": s.GeoIPURL, "geosite.dat": s.GeoSiteURL} {
-		b, err := c.fetch(u)
+	dlc := s.DlcURL
+	if dlc == "" {
+		dlc = defaults().Settings.DlcURL
+	}
+	files := []struct{ name, url string }{
+		{"geoip.dat", s.GeoIPURL},
+		{"geosite.dat", s.GeoSiteURL},
+		{"dlc.dat", dlc},
+	}
+	for _, f := range files {
+		if f.url == "" {
+			continue
+		}
+		b, err := c.fetch(f.url)
 		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return fmt.Errorf("%s: %w", f.name, err)
 		}
 		if len(b) < 1024 {
-			return fmt.Errorf("%s: file too small", name)
+			return fmt.Errorf("%s: file too small", f.name)
 		}
-		tmp := filepath.Join(s.AssetDir, name+".tmp")
+		tmp := filepath.Join(s.AssetDir, f.name+".tmp")
 		if err := os.WriteFile(tmp, b, 0o644); err != nil {
 			return err
 		}
-		if err := os.Rename(tmp, filepath.Join(s.AssetDir, name)); err != nil {
+		if err := os.Rename(tmp, filepath.Join(s.AssetDir, f.name)); err != nil {
 			return err
 		}
-		c.logf("updated %s (%d KB)", name, len(b)/1024)
+		c.logf("updated %s (%d KB)", f.name, len(b)/1024)
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 // Panje service worker: app shell works offline-ish; API calls are never cached.
-const V = "panje-v1";
+const V = "panje-v2";
 const SHELL = ["/", "/icon.png", "/logo.png", "/vazirmatn.woff2", "/flags.woff2", "/manifest.webmanifest"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

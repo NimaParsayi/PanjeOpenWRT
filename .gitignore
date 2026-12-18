@@ -2,3 +2,5 @@ dist/
 *.tmp
 .DS_Store
 /panje
+ui/node_modules/
+
