@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  ContextMenu,
-  Glass,
-  SearchField,
-  SegmentedControl,
-  Spinner,
-} from "glisse";
+import { Button, Glass, SearchField, Spinner } from "glisse";
 import {
   Check,
   Layers,
@@ -18,7 +11,6 @@ import {
 } from "lucide-react";
 import type { I18nKey } from "../i18n";
 import type { Data, Group, Node, Status } from "../types";
-import { orderForDir } from "./GlassSelect";
 
 const FLAG_RE = /^\s*([\u{1F1E6}-\u{1F1FF}]{2})\s*/u;
 
@@ -65,7 +57,6 @@ export function ConnectView({
   status,
   busy,
   pinging,
-  isRtl,
   t,
   onTogglePower,
   onSelectAuto,
@@ -203,43 +194,26 @@ export function ConnectView({
         </div>
       </div>
 
-      {/* Subscription filter */}
+      {/* Subscription filter — auto-sizing pills so long names never overflow */}
       {data.subs.length > 0 && (
         <div className="filter-strip">
-          {data.subs.length <= 3 ? (
-            <SegmentedControl
-              size="sm"
-              value={activeSubFilter}
-              onValueChange={setSubFilter}
-              items={orderForDir(
-                [
-                  { value: "__all__", label: t("allsrv") },
-                  ...data.subs.map((s) => ({ value: s.id, label: s.name })),
-                ],
-                isRtl
-              )}
-            />
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant={activeSubFilter === "__all__" ? "filled" : "glass"}
-                onClick={() => setSubFilter("__all__")}
-              >
-                {t("allsrv")}
-              </Button>
-              {data.subs.map((s) => (
-                <Button
-                  key={s.id}
-                  size="sm"
-                  variant={activeSubFilter === s.id ? "filled" : "glass"}
-                  onClick={() => setSubFilter(s.id)}
-                >
-                  {s.name}
-                </Button>
-              ))}
-            </>
-          )}
+          <button
+            type="button"
+            className={`pill-chip ${activeSubFilter === "__all__" ? "active" : ""}`}
+            onClick={() => setSubFilter("__all__")}
+          >
+            {t("allsrv")}
+          </button>
+          {data.subs.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`pill-chip ${activeSubFilter === s.id ? "active" : ""}`}
+              onClick={() => setSubFilter(s.id)}
+            >
+              {s.name}
+            </button>
+          ))}
         </div>
       )}
 
@@ -257,8 +231,7 @@ export function ConnectView({
 
       <div className="srv-list">
         {/* Automatic (lowest ping) card */}
-        <Glass
-          interactive
+        <div
           className={`srv-item ${auto ? "sel" : ""}`}
           onClick={onSelectAuto}
           role="button"
@@ -276,11 +249,11 @@ export function ConnectView({
               <Check size={14} strokeWidth={3} />
             </div>
           )}
-        </Glass>
+        </div>
 
         {/* Server cards */}
         {filteredNodes.length > 0 ? (
-          filteredNodes.map((n, idx) => {
+          filteredNodes.map((n) => {
             const selected = !auto && mainGroup?.nodes?.[0] === n.id;
             const { flag, title } = parseNodeLabel(n);
             const pingClass =
@@ -293,73 +266,55 @@ export function ConnectView({
                     : "mid";
 
             return (
-              <ContextMenu
+              <div
                 key={n.id}
-                aria-label={title}
-                items={[
-                  {
-                    label: t("select"),
-                    icon: <Check size={14} />,
-                    onSelect: () => onSelectNode(n.id),
-                  },
-                  "separator",
-                  {
-                    label: t("del"),
-                    icon: <Trash2 size={14} />,
-                    destructive: true,
-                    onSelect: () => onDeleteNode(n.id),
-                  },
-                ]}
+                className={`srv-item ${selected ? "sel" : ""}`}
+                onClick={() => onSelectNode(n.id)}
+                role="button"
+                tabIndex={0}
               >
-                <Glass
-                  interactive
-                  className={`srv-item ${selected ? "sel" : ""}`}
-                  style={{ animationDelay: `${Math.min(idx * 22, 220)}ms` }}
-                  onClick={() => onSelectNode(n.id)}
-                  role="button"
-                  tabIndex={0}
+                <div className={`srv-ic ${flag ? "fl" : ""}`}>
+                  {flag ?? (n.proto || "?")[0].toUpperCase()}
+                </div>
+                <div className="srv-meta">
+                  <div className="srv-name">{title}</div>
+                  <div className="srv-sub" dir="ltr">
+                    {n.proto} · {n.addr}
+                  </div>
+                </div>
+                {n.ping ? (
+                  <span className={`ping-badge ${pingClass}`} dir="ltr">
+                    {n.ping < 0 ? "✕" : `${n.ping} ms`}
+                  </span>
+                ) : null}
+                {selected && (
+                  <div className="check-pill">
+                    <Check size={14} strokeWidth={3} />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="icon-act"
+                  aria-label={t("del")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteNode(n.id);
+                  }}
                 >
-                  <div className={`srv-ic ${flag ? "fl" : ""}`}>
-                    {flag ?? (n.proto || "?")[0].toUpperCase()}
-                  </div>
-                  <div className="srv-meta">
-                    <div className="srv-name">{title}</div>
-                    <div className="srv-sub" dir="ltr">
-                      {n.proto} · {n.addr}
-                    </div>
-                  </div>
-                  {n.ping ? (
-                    <span className={`ping-badge ${pingClass}`} dir="ltr">
-                      {n.ping < 0 ? "✕" : `${n.ping} ms`}
-                    </span>
-                  ) : null}
-                  {selected && (
-                    <div className="check-pill">
-                      <Check size={14} strokeWidth={3} />
-                    </div>
-                  )}
-                  <Button
-                    size="sm"
-                    icon={<Trash2 size={13} />}
-                    aria-label={t("del")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteNode(n.id);
-                    }}
-                  />
-                </Glass>
-              </ContextMenu>
+                  <Trash2 size={13} />
+                </button>
+              </div>
             );
           })
         ) : (
-          <Glass className="g-card">
+          <div className="surface-card g-card">
             <div className="empty-state">
               <span>{t("nonodes")}</span>
               <Button variant="filled" icon={<Plus size={15} />} onClick={onOpenSubs}>
                 {t("addsrv")}
               </Button>
             </div>
-          </Glass>
+          </div>
         )}
       </div>
     </div>

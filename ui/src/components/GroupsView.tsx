@@ -1,4 +1,4 @@
-import { Button, Checkbox, Glass, Input } from "glisse";
+import { Button, Checkbox, Input } from "glisse";
 import { Layers, Plus, Trash2 } from "lucide-react";
 import type { I18nKey } from "../i18n";
 import type { Data, Group, GroupStrategy } from "../types";
@@ -71,7 +71,7 @@ export function GroupsView({
       {data.groups.length > 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {data.groups.map((g, idx) => (
-            <Glass key={g.id || idx} className="g-card" style={{ marginBottom: 0 }}>
+            <div key={g.id || idx} className="surface-card g-card" style={{ marginBottom: 0 }}>
               <div className="row-flex" style={{ flexWrap: "nowrap" }}>
                 <div className="grow">
                   <Input
@@ -136,18 +136,18 @@ export function GroupsView({
                   </div>
                 )}
               </div>
-            </Glass>
+            </div>
           ))}
         </div>
       ) : (
-        <Glass className="g-card">
+        <div className="surface-card g-card">
           <div className="empty-state">
             <Layers size={28} opacity={0.45} />
             <Button variant="filled" icon={<Plus size={15} />} onClick={addGroup}>
               {t("newgroup")}
             </Button>
           </div>
-        </Glass>
+        </div>
       )}
     </div>
   );

@@ -4,7 +4,6 @@ import {
   Glass,
   Input,
   SearchField,
-  SegmentedControl,
   Sheet,
   Switch,
 } from "glisse";
@@ -27,7 +26,7 @@ import {
 } from "lucide-react";
 import type { I18nKey } from "../i18n";
 import type { Data, Rule } from "../types";
-import { GlassSelect, orderForDir } from "./GlassSelect";
+import { GlassSelect } from "./GlassSelect";
 
 type MatchKind = "domain" | "full" | "keyword" | "ip" | "port";
 
@@ -100,7 +99,6 @@ interface RulesViewProps {
 
 export function RulesView({
   data,
-  isRtl,
   t,
   onQuickAdd,
   onSaveRules,
@@ -475,20 +473,9 @@ export function RulesView({
       <div className="preset-grid">
         {presets.map((p) => {
           const exists = data.rules.some((r) => r.match.includes(p.match.split("\n")[0]));
-          const matchKindOptions: { id: MatchKind; label: string; ph: string }[] = [
-    { id: "domain", label: t("matchTypeDomain"), ph: t("phDomain") },
-    { id: "full", label: t("matchTypeExact"), ph: t("phExact") },
-    { id: "keyword", label: t("matchTypeKeyword"), ph: t("phKeyword") },
-    { id: "ip", label: t("matchTypeIP"), ph: t("phIP") },
-    { id: "port", label: t("matchTypePort"), ph: t("phPort") },
-  ];
-  const currentPlaceholder =
-    matchKindOptions.find((o) => o.id === matchKind)?.ph ?? t("sitePlaceholder");
-
-  return (
-            <Glass
+          return (
+            <div
               key={p.id}
-              interactive={!exists}
               className={`preset-card ${exists ? "added" : ""}`}
               onClick={() => {
                 if (!exists) handleAddPreset(p);
@@ -509,7 +496,7 @@ export function RulesView({
               <div className={`preset-badge ${exists ? "done" : ""}`}>
                 {exists ? <Check size={14} strokeWidth={2.8} /> : <Plus size={15} />}
               </div>
-            </Glass>
+            </div>
           );
         })}
       </div>
@@ -535,48 +522,28 @@ export function RulesView({
 
       {filterTargets.length > 1 && (
         <div className="filter-strip">
-          {filterTargets.length <= 3 ? (
-            <SegmentedControl
-              size="sm"
-              value={activeFilter}
-              onValueChange={setTargetFilter}
-              items={orderForDir(
-                [
-                  { value: "__all__", label: `${t("allsrv")} · ${data.rules.length}` },
-                  ...filterTargets.map((id) => ({
-                    value: id,
-                    label: `${targetName(id)} · ${targetCounts[id]}`,
-                  })),
-                ],
-                isRtl
-              )}
-            />
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant={activeFilter === "__all__" ? "filled" : "glass"}
-                onClick={() => setTargetFilter("__all__")}
-              >
-                {t("allsrv")} · {data.rules.length}
-              </Button>
-              {filterTargets.map((id) => (
-                <Button
-                  key={id}
-                  size="sm"
-                  variant={activeFilter === id ? "filled" : "glass"}
-                  onClick={() => setTargetFilter(id)}
-                >
-                  {targetName(id)} · {targetCounts[id]}
-                </Button>
-              ))}
-            </>
-          )}
+          <button
+            type="button"
+            className={`pill-chip ${activeFilter === "__all__" ? "active" : ""}`}
+            onClick={() => setTargetFilter("__all__")}
+          >
+            {t("allsrv")} · {data.rules.length}
+          </button>
+          {filterTargets.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`pill-chip ${activeFilter === id ? "active" : ""}`}
+              onClick={() => setTargetFilter(id)}
+            >
+              {targetName(id)} · {targetCounts[id]}
+            </button>
+          ))}
         </div>
       )}
 
       {/* Rules List */}
-      <Glass className="g-card-tight">
+      <div className="surface-card g-card-tight">
         <div ref={listRef}>
           {visibleRows.length > 0 ? (
             visibleRows.map(({ rule, idx }) => {
@@ -649,12 +616,14 @@ export function RulesView({
                     style={{ maxWidth: 132 }}
                   />
 
-                  <Button
-                    size="sm"
-                    icon={<Trash2 size={13} />}
+                  <button
+                    type="button"
+                    className="icon-act"
                     aria-label={t("del")}
                     onClick={() => deleteRule(idx)}
-                  />
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </div>
               );
             })
@@ -679,7 +648,7 @@ export function RulesView({
             onValueChange={onSetDefault}
           />
         </div>
-      </Glass>
+      </div>
 
       {/* Guided Add Custom Rule Sheet */}
       <Sheet

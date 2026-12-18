@@ -289,12 +289,8 @@ export function App() {
 
   return (
     <>
-      {/* Ambient Aurora Backdrop for Liquid Glass refraction */}
-      <div className={`ambient ${isConnected ? "connected" : ""}`} aria-hidden="true">
-        <div className="ambient-blob b1" />
-        <div className="ambient-blob b2" />
-        <div className="ambient-blob b3" />
-      </div>
+      {/* Lightweight Ambient Aurora Backdrop */}
+      <div className={`ambient ${isConnected ? "connected" : ""}`} aria-hidden="true" />
 
       {/* Subtle top progress indicator */}
       <div className={`top-progress ${pending > 0 ? "active" : ""}`}>

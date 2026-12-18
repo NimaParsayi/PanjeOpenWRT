@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
@@ -77,12 +79,24 @@ func decode(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decod
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	indexRaw, _ := webFS.ReadFile("web/index.html")
+	var indexGzBuf bytes.Buffer
+	if gz, err := gzip.NewWriterLevel(&indexGzBuf, gzip.BestCompression); err == nil {
+		gz.Write(indexRaw)
+		gz.Close()
+	}
+	indexGz := indexGzBuf.Bytes()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		b, _ := webFS.ReadFile("web/index.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(b)
+		w.Header().Set("Vary", "Accept-Encoding")
+		if len(indexGz) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Write(indexGz)
+			return
+		}
+		w.Write(indexRaw)
 	})
 	for name, ctype := range map[string]string{"vazirmatn.woff2": "font/woff2", "flags.woff2": "font/woff2",
 		"logo.png": "image/png", "icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png",

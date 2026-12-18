@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Dialog,
-  Glass,
   Input,
   SegmentedControl,
   Switch,
@@ -106,7 +105,7 @@ export function SettingsView({
         <h3 className="sec-title">{t("general")}</h3>
       </div>
 
-      <Glass className="g-card">
+      <div className="surface-card g-card">
         <div className="setting-row">
           <div className="setting-label">{t("lang")}</div>
           <SegmentedControl
@@ -146,14 +145,14 @@ export function SettingsView({
             {t("logs")}
           </Button>
         </div>
-      </Glass>
+      </div>
 
       {/* Network essentials */}
       <div className="sec-head">
         <h3 className="sec-title">{t("network")}</h3>
       </div>
 
-      <Glass className="g-card">
+      <div className="surface-card g-card">
         <div className="setting-row">
           <div className="setting-label">{t("transparent")}</div>
           <Switch
@@ -178,10 +177,10 @@ export function SettingsView({
             onCheckedChange={(v) => toggleSwitch("autoStart", v)}
           />
         </div>
-      </Glass>
+      </div>
 
       {/* Collapsible Advanced Network Settings */}
-      <Glass className="g-card">
+      <div className="surface-card g-card">
         <button
           type="button"
           className="disclosure-btn"
@@ -300,14 +299,14 @@ export function SettingsView({
             </div>
           </div>
         )}
-      </Glass>
+      </div>
 
       {/* Geo / Rule .dat files */}
       <div className="sec-head">
         <h3 className="sec-title">{t("dat")}</h3>
       </div>
 
-      <Glass className="g-card">
+      <div className="surface-card g-card">
         <div className="setting-desc" style={{ marginBottom: 10 }}>
           {t("dathint")}
         </div>
@@ -364,14 +363,14 @@ export function SettingsView({
             }}
           />
         </div>
-      </Glass>
+      </div>
 
       {/* Security & Session */}
       <div className="sec-head">
         <h3 className="sec-title">{t("security")}</h3>
       </div>
 
-      <Glass className="g-card">
+      <div className="surface-card g-card">
         <div className="row-flex">
           <Button icon={<KeyRound size={14} />} onClick={() => setPwOpen(true)}>
             {t("setpass")}
@@ -380,7 +379,7 @@ export function SettingsView({
             {t("logout")}
           </Button>
         </div>
-      </Glass>
+      </div>
 
       {/* Password Dialog */}
       <Dialog

@@ -115,72 +115,32 @@ textarea,
   font-family: var(--p-font);
 }
 
-/* Living Ambient Aurora Background — gives Liquid Glass rich light to refract */
+/* Lightweight Ambient Aurora Background — zero continuous blur/repaint cost */
 .ambient {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  overflow: hidden;
+  background:
+    radial-gradient(60% 45% at 12% 4%, var(--p-blob-1) 0%, transparent 70%),
+    radial-gradient(55% 45% at 92% 32%, var(--p-blob-2) 0%, transparent 70%),
+    radial-gradient(50% 45% at 35% 96%, var(--p-blob-3) 0%, transparent 70%);
+  transition: opacity 0.6s ease;
+}
+
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(60% 45% at 15% 6%, var(--p-blob-on-2) 0%, transparent 70%),
+    radial-gradient(55% 45% at 88% 35%, var(--p-blob-on-1) 0%, transparent 70%);
   transition: opacity 0.8s ease;
 }
 
-.ambient-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(80px);
-  will-change: transform, background-color;
-  transition: background 1.2s ease, opacity 1s ease;
-}
-
-.ambient-blob.b1 {
-  width: 420px;
-  height: 420px;
-  top: -120px;
-  inset-inline-start: -80px;
-  background: var(--p-blob-1);
-  animation: drift1 18s ease-in-out infinite alternate;
-}
-
-.ambient-blob.b2 {
-  width: 460px;
-  height: 460px;
-  top: 28%;
-  inset-inline-end: -140px;
-  background: var(--p-blob-2);
-  animation: drift2 22s ease-in-out infinite alternate;
-}
-
-.ambient-blob.b3 {
-  width: 360px;
-  height: 360px;
-  bottom: -100px;
-  inset-inline-start: 20%;
-  background: var(--p-blob-3);
-  animation: drift3 26s ease-in-out infinite alternate;
-}
-
-.ambient.connected .b1 {
-  background: var(--p-blob-on-2);
-}
-
-.ambient.connected .b2 {
-  background: var(--p-blob-on-1);
-}
-
-@keyframes drift1 {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(60px, 45px, 0) scale(1.12); }
-}
-
-@keyframes drift2 {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(-55px, -40px, 0) scale(1.08); }
-}
-
-@keyframes drift3 {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(40px, -50px, 0) scale(1.15); }
+.ambient.connected::after {
+  opacity: 1;
 }
 
 /* App shell */
@@ -554,7 +514,13 @@ textarea,
   gap: 6px;
 }
 
-/* Glass Cards */
+/* Fast Frosted Surfaces (zero per-item SVG filter overhead) */
+.surface-card {
+  background: var(--p-card-bg);
+  border: 1px solid var(--p-line);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
 .g-card {
   border-radius: 22px;
   padding: 14px 16px;
@@ -565,6 +531,57 @@ textarea,
   border-radius: 22px;
   padding: 6px;
   margin-bottom: 12px;
+}
+
+/* Lightweight icon button inside high-count lists */
+.icon-act {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--p-line);
+  background: transparent;
+  color: var(--p-mute);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 30px;
+  padding: 0;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.icon-act:hover {
+  color: var(--p-bad);
+  background: var(--p-bad-soft);
+  border-color: transparent;
+}
+
+.icon-act:active {
+  transform: scale(0.92);
+}
+
+/* Auto-sizing filter pills (never overflow on long names like PanjeUnlimited) */
+.pill-chip {
+  border: 1px solid var(--p-line);
+  background: var(--p-card-bg);
+  color: var(--p-ink);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
+}
+
+.pill-chip:active {
+  transform: scale(0.96);
+}
+
+.pill-chip.active {
+  background: var(--p-acc);
+  border-color: var(--p-acc);
+  color: #fff;
 }
 
 /* Server rows */
@@ -582,12 +599,16 @@ textarea,
   gap: 12px;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
-  animation: itemIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  background: var(--p-card-bg);
+  border: 1px solid var(--p-line);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  content-visibility: auto;
+  contain-intrinsic-size: 64px;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, background 0.16s ease;
 }
 
 .srv-item:hover {
-  transform: translateY(-1px);
+  border-color: rgba(234, 88, 12, 0.35);
 }
 
 .srv-item:active {
@@ -595,12 +616,9 @@ textarea,
 }
 
 .srv-item.sel {
-  box-shadow: 0 0 0 1.5px var(--p-acc), 0 8px 24px var(--p-acc-soft);
-}
-
-@keyframes itemIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  border-color: var(--p-acc);
+  background: color-mix(in srgb, var(--p-acc) 10%, var(--p-card-bg));
+  box-shadow: 0 0 0 1px var(--p-acc), 0 6px 18px var(--p-acc-soft);
 }
 
 .srv-ic {
@@ -1040,11 +1058,14 @@ textarea,
   gap: 10px;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  background: var(--p-card-bg);
+  border: 1px solid var(--p-line);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, border-color 0.16s ease;
 }
 
 .preset-card:hover:not(.added) {
-  transform: translateY(-1px);
+  border-color: rgba(234, 88, 12, 0.35);
 }
 
 .preset-card:active:not(.added) {
