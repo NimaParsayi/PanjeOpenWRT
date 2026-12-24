@@ -17,6 +17,14 @@ export interface Sub {
   updated: number;
   count: number;
   lastErr?: string;
+  announce?: string;
+  announceUrl?: string;
+  supportUrl?: string;
+  webPageUrl?: string;
+  upload?: number;
+  download?: number;
+  total?: number;
+  expire?: number;
 }
 
 export type GroupStrategy = "single" | "roundRobin" | "random" | "leastPing";

@@ -379,9 +379,16 @@ export function App() {
                 onSelectNode={handleSelectNode}
                 onDeleteNode={(id) => request("DELETE", `nodes/${id}`)}
                 onPingAll={handlePingAll}
+                onPingSub={async (subId) => {
+                  await request("POST", "nodes/ping", { sub: subId });
+                }}
                 onOpenSubs={() => setSubsOpen(true)}
                 onOpenGroups={() => setTab("groups")}
                 onGoRules={() => setTab("rules")}
+                onUpdateSub={async (id) => {
+                  const res = await request("POST", `subs/${id}/update`, {});
+                  if (res && !res.error) showToast(t("saved"));
+                }}
               />
             )}
 

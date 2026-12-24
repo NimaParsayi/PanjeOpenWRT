@@ -228,9 +228,9 @@ func (c *Core) removeFirewall() {
 
 // ---------- fetching (subscriptions, geo data) ----------
 
-// fetch tries a direct download first and falls back to the local HTTP proxy.
-func (c *Core) fetch(raw string) ([]byte, error) {
-	get := func(proxy string) ([]byte, error) {
+// fetchWithHeaders tries a direct download first and falls back to the local HTTP proxy.
+func (c *Core) fetchWithHeaders(raw string) ([]byte, http.Header, error) {
+	get := func(proxy string) ([]byte, http.Header, error) {
 		tr := &http.Transport{}
 		if proxy != "" {
 			u, _ := url.Parse(proxy)
@@ -238,28 +238,219 @@ func (c *Core) fetch(raw string) ([]byte, error) {
 		}
 		cl := &http.Client{Transport: tr, Timeout: 40 * time.Second}
 		req, _ := http.NewRequest("GET", raw, nil)
-		req.Header.Set("User-Agent", "v2rayN/6.45")
+		req.Header.Set("User-Agent", "Happ/2.4.0 Panje/1.0 v2rayN/6.45")
 		resp, err := cl.Do(req)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return nil, errors.New(resp.Status)
+			return nil, nil, errors.New(resp.Status)
 		}
-		return io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+		return b, resp.Header, err
 	}
-	b, err := get("")
+	b, hdr, err := get("")
 	if err == nil {
-		return b, nil
+		return b, hdr, nil
 	}
 	if c.Status().Running {
 		port := c.st.Snapshot().Settings.HTTPPort
-		if b2, err2 := get("http://127.0.0.1:" + strconv.Itoa(port)); err2 == nil {
-			return b2, nil
+		if b2, hdr2, err2 := get("http://127.0.0.1:" + strconv.Itoa(port)); err2 == nil {
+			return b2, hdr2, nil
 		}
 	}
-	return nil, err
+	return nil, nil, err
+}
+
+func (c *Core) fetch(raw string) ([]byte, error) {
+	b, _, err := c.fetchWithHeaders(raw)
+	return b, err
+}
+
+type subMeta struct {
+	Title         string
+	TitleExplicit bool
+	Announce      string
+	AnnounceURL   string
+	SupportURL    string
+	WebPageURL    string
+	UpdateHours   int
+	Upload        int64
+	Download      int64
+	Total         int64
+	Expire        int64
+}
+
+func decodeSubMetaValue(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(v), "base64:") {
+		if d, err := b64(v[len("base64:"):]); err == nil {
+			return strings.TrimSpace(string(d))
+		}
+	}
+	if unesc, err := url.QueryUnescape(v); err == nil && unesc != v && strings.Contains(v, "%") {
+		return strings.TrimSpace(unesc)
+	}
+	return v
+}
+
+func parseContentDispositionName(cd string) string {
+	for _, part := range strings.Split(cd, ";") {
+		part = strings.TrimSpace(part)
+		lower := strings.ToLower(part)
+		if strings.HasPrefix(lower, "filename*=") {
+			val := strings.TrimSpace(part[len("filename*="):])
+			if idx := strings.Index(val, "''"); idx >= 0 {
+				val = val[idx+2:]
+			}
+			val = strings.Trim(val, `"'`)
+			if unesc, err := url.PathUnescape(val); err == nil {
+				return strings.TrimSpace(unesc)
+			}
+			return val
+		}
+		if strings.HasPrefix(lower, "filename=") {
+			val := strings.Trim(strings.TrimSpace(part[len("filename="):]), `"'`)
+			if unesc, err := url.PathUnescape(val); err == nil {
+				return strings.TrimSpace(unesc)
+			}
+			return val
+		}
+	}
+	return ""
+}
+
+func parseUserInfo(v string, m *subMeta) {
+	for _, part := range strings.Split(v, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(kv[0]))
+		n, err := strconv.ParseInt(strings.TrimSpace(kv[1]), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch k {
+		case "upload":
+			m.Upload = n
+		case "download":
+			m.Download = n
+		case "total":
+			m.Total = n
+		case "expire":
+			m.Expire = n
+		}
+	}
+}
+
+// ParseSubMeta extracts Happ / Hiddify / v2rayNG subscription metadata from HTTP headers and body comments.
+func ParseSubMeta(hdr http.Header, body string, subURL string) subMeta {
+	var m subMeta
+	if hdr != nil {
+		if t := decodeSubMetaValue(hdr.Get("Profile-Title")); t != "" {
+			m.Title = t
+			m.TitleExplicit = true
+		} else if cd := parseContentDispositionName(hdr.Get("Content-Disposition")); cd != "" {
+			m.Title = cd
+			m.TitleExplicit = true
+		}
+		if a := decodeSubMetaValue(hdr.Get("Announce")); a != "" {
+			m.Announce = a
+		}
+		if u := strings.TrimSpace(hdr.Get("Announce-Url")); u != "" {
+			m.AnnounceURL = u
+		}
+		if u := strings.TrimSpace(hdr.Get("Support-Url")); u != "" {
+			m.SupportURL = u
+		}
+		if u := strings.TrimSpace(hdr.Get("Profile-Web-Page-Url")); u != "" {
+			m.WebPageURL = u
+		}
+		if iv, err := strconv.Atoi(strings.TrimSpace(hdr.Get("Profile-Update-Interval"))); err == nil && iv > 0 {
+			m.UpdateHours = iv
+		}
+		if ui := hdr.Get("Subscription-Userinfo"); ui != "" {
+			parseUserInfo(ui, &m)
+		}
+	}
+
+	txt := strings.TrimSpace(body)
+	if !strings.Contains(txt, "://") && !strings.HasPrefix(txt, "#") {
+		if d, err := b64(strings.Join(strings.Fields(txt), "")); err == nil {
+			txt = string(d)
+		}
+	}
+	for _, ln := range strings.Split(txt, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		if !strings.HasPrefix(ln, "#") && !strings.HasPrefix(ln, "//") {
+			break
+		}
+		clean := strings.TrimSpace(strings.TrimLeft(ln, "#/"))
+		kv := strings.SplitN(clean, ":", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(kv[0]))
+		v := strings.TrimSpace(kv[1])
+		switch k {
+		case "profile-title":
+			if m.Title == "" {
+				m.Title = decodeSubMetaValue(v)
+				if m.Title != "" {
+					m.TitleExplicit = true
+				}
+			}
+		case "announce":
+			if m.Announce == "" {
+				m.Announce = decodeSubMetaValue(v)
+			}
+		case "announce-url":
+			if m.AnnounceURL == "" {
+				m.AnnounceURL = v
+			}
+		case "support-url":
+			if m.SupportURL == "" {
+				m.SupportURL = v
+			}
+		case "profile-web-page-url":
+			if m.WebPageURL == "" {
+				m.WebPageURL = v
+			}
+		case "profile-update-interval":
+			if m.UpdateHours == 0 {
+				if iv, err := strconv.Atoi(v); err == nil && iv > 0 {
+					m.UpdateHours = iv
+				}
+			}
+		case "subscription-userinfo":
+			if m.Total == 0 && m.Expire == 0 {
+				parseUserInfo(v, &m)
+			}
+		}
+	}
+
+	if m.Title == "" && subURL != "" {
+		if u, err := url.Parse(subURL); err == nil {
+			if u.Fragment != "" {
+				if f, err := url.PathUnescape(u.Fragment); err == nil && f != "" {
+					m.Title = strings.TrimSpace(f)
+					m.TitleExplicit = true
+				}
+			}
+			if m.Title == "" && u.Hostname() != "" {
+				m.Title = u.Hostname()
+			}
+		}
+	}
+	return m
 }
 
 // UpdateSub downloads a subscription and swaps its nodes. Returns whether nodes changed.
@@ -274,9 +465,11 @@ func (c *Core) UpdateSub(id string) (bool, error) {
 	if sub == nil {
 		return false, errors.New("unknown subscription")
 	}
-	body, err := c.fetch(sub.URL)
+	body, hdr, err := c.fetchWithHeaders(sub.URL)
 	var nodes []Node
+	var meta subMeta
 	if err == nil {
+		meta = ParseSubMeta(hdr, string(body), sub.URL)
 		nodes = ParseBulk(string(body))
 		if len(nodes) == 0 {
 			err = errors.New("no supported nodes found")
@@ -290,6 +483,9 @@ func (c *Core) UpdateSub(id string) (bool, error) {
 			}
 			if err != nil {
 				d.Subs[i].LastErr = err.Error()
+				if d.Subs[i].Name == "" {
+					d.Subs[i].Name = "Subscription"
+				}
 				return
 			}
 			old := map[string]Node{}
@@ -323,6 +519,28 @@ func (c *Core) UpdateSub(id string) (bool, error) {
 			d.Subs[i].Updated = time.Now().Unix()
 			d.Subs[i].Count = len(seen)
 			d.Subs[i].LastErr = ""
+			urlHost := ""
+			if u, perr := url.Parse(d.Subs[i].URL); perr == nil {
+				urlHost = u.Hostname()
+			}
+			isDefaultName := d.Subs[i].Name == "" || d.Subs[i].Name == "Subscription" || (urlHost != "" && d.Subs[i].Name == urlHost)
+			if meta.Title != "" && (isDefaultName || meta.TitleExplicit) {
+				d.Subs[i].Name = meta.Title
+			}
+			if d.Subs[i].Name == "" {
+				d.Subs[i].Name = "Subscription"
+			}
+			d.Subs[i].Announce = meta.Announce
+			d.Subs[i].AnnounceURL = meta.AnnounceURL
+			d.Subs[i].SupportURL = meta.SupportURL
+			d.Subs[i].WebPageURL = meta.WebPageURL
+			d.Subs[i].Upload = meta.Upload
+			d.Subs[i].Download = meta.Download
+			d.Subs[i].Total = meta.Total
+			d.Subs[i].Expire = meta.Expire
+			if d.Subs[i].Hours == 0 && meta.UpdateHours > 0 {
+				d.Subs[i].Hours = meta.UpdateHours
+			}
 		}
 	})
 	if err != nil {
@@ -366,37 +584,65 @@ func (c *Core) UpdateGeo() error {
 	return nil
 }
 
-// PingAll measures TCP connect latency to every node (-1 = unreachable).
+func isInfoNode(n Node) bool {
+	a := strings.ToLower(strings.TrimSpace(n.Addr))
+	return a == "" || a == "127.0.0.1" || a == "0.0.0.0" || a == "localhost" || a == "::1" || n.Port <= 1
+}
+
+// PingAll measures TCP connect latency to every real node (-1 = unreachable).
 func (c *Core) PingAll() {
+	c.PingSub("")
+}
+
+// PingSub measures TCP connect latency to nodes in a specific subscription
+// ("" = all nodes, "__manual__" = nodes without a subscription).
+func (c *Core) PingSub(subID string) {
 	d := c.st.Snapshot()
-	res := make([]int, len(d.Nodes))
+	var targets []Node
+	for _, n := range d.Nodes {
+		if isInfoNode(n) {
+			continue
+		}
+		if subID == "__manual__" && n.Sub != "" {
+			continue
+		}
+		if subID != "" && subID != "__manual__" && n.Sub != subID {
+			continue
+		}
+		targets = append(targets, n)
+	}
+	res := make([]int, len(targets))
 	sem := make(chan struct{}, 24)
 	var wg sync.WaitGroup
-	for i, n := range d.Nodes {
+	for i, n := range targets {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func() {
+		go func(idx int, node Node) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancel()
 			t := time.Now()
-			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(n.Addr, strconv.Itoa(n.Port)))
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(node.Addr, strconv.Itoa(node.Port)))
 			if err != nil {
-				res[i] = -1
+				res[idx] = -1
 				return
 			}
 			conn.Close()
-			res[i] = int(time.Since(t).Milliseconds()) + 1
-		}()
+			res[idx] = int(time.Since(t).Milliseconds()) + 1
+		}(i, n)
 	}
 	wg.Wait()
 	m := map[string]int{}
-	for i, n := range d.Nodes {
+	for i, n := range targets {
 		m[n.ID] = res[i]
 	}
 	c.st.Update(func(d *Data) {
 		for i := range d.Nodes {
+			if isInfoNode(d.Nodes[i]) {
+				d.Nodes[i].Ping = 0
+				continue
+			}
 			if v, ok := m[d.Nodes[i].ID]; ok {
 				d.Nodes[i].Ping = v
 			}

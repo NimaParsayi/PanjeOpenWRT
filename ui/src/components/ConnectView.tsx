@@ -2,17 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Glass, SearchField, Spinner } from "glisse";
 import {
   Check,
+  ChevronDown,
+  Info,
   Layers,
   Plus,
   Power,
+  RefreshCw,
   Route,
   Trash2,
   Zap,
 } from "lucide-react";
 import type { I18nKey } from "../i18n";
-import type { Data, Group, Node, Status } from "../types";
+import type { Data, Group, Node, Status, Sub } from "../types";
 
 const FLAG_RE = /^\s*([\u{1F1E6}-\u{1F1FF}]{2})\s*/u;
+
+function isInfoNode(n: Node): boolean {
+  const a = (n.addr || "").trim().toLowerCase();
+  return a === "" || a === "127.0.0.1" || a === "0.0.0.0" || a === "localhost" || a === "::1" || n.port <= 1;
+}
 
 function parseNodeLabel(n: Node): { flag: string | null; title: string } {
   const m = n.name.match(FLAG_RE);
@@ -28,6 +36,31 @@ function formatUptime(since: number): string {
   const m = Math.floor((diff % 3600) / 60);
   const s = diff % 60;
   return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
+}
+
+function formatBytesGB(bytes: number): string {
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 100) return `${gb.toFixed(0)} GB`;
+  if (gb >= 1) return `${gb.toFixed(1)} GB`;
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(0)} MB`;
+}
+
+function formatSubUsage(s: Sub, daysShort: string): { text: string; pct: number | null } {
+  const parts: string[] = [];
+  const used = (s.upload || 0) + (s.download || 0);
+  let pct: number | null = null;
+  if (s.total && s.total > 0) {
+    parts.push(`${formatBytesGB(used)} / ${formatBytesGB(s.total)}`);
+    pct = Math.min(100, Math.max(0, Math.round((used / s.total) * 100)));
+  } else if (used > 0) {
+    parts.push(formatBytesGB(used));
+  }
+  if (s.expire && s.expire > 0) {
+    const days = Math.ceil((s.expire - Date.now() / 1000) / 86400);
+    if (days >= 0) parts.push(`${days} ${daysShort}`);
+  }
+  return { text: parts.join(" · "), pct };
 }
 
 function isAutoGroup(g: Group | undefined): boolean {
@@ -47,9 +80,11 @@ interface ConnectViewProps {
   onSelectNode: (id: string) => void;
   onDeleteNode: (id: string) => void;
   onPingAll: () => void;
+  onPingSub: (subId: string) => Promise<void>;
   onOpenSubs: () => void;
   onOpenGroups: () => void;
   onGoRules: () => void;
+  onUpdateSub: (id: string) => Promise<void>;
 }
 
 export function ConnectView({
@@ -63,12 +98,16 @@ export function ConnectView({
   onSelectNode,
   onDeleteNode,
   onPingAll,
+  onPingSub,
   onOpenSubs,
   onOpenGroups,
   onGoRules,
+  onUpdateSub,
 }: ConnectViewProps) {
-  const [subFilter, setSubFilter] = useState<string>("__all__");
   const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [updatingSub, setUpdatingSub] = useState<string | null>(null);
+  const [pingingSub, setPingingSub] = useState<string | null>(null);
   const [uptime, setUptime] = useState(() => (status.running ? formatUptime(status.since) : ""));
 
   useEffect(() => {
@@ -89,20 +128,39 @@ export function ConnectView({
   );
 
   const auto = isAutoGroup(mainGroup);
+  const q = query.trim().toLowerCase();
 
-  const activeSubFilter = useMemo(() => {
-    if (subFilter === "__all__") return "__all__";
-    return data.subs.some((s) => s.id === subFilter) ? subFilter : "__all__";
-  }, [data.subs, subFilter]);
+  const realNodesCount = useMemo(
+    () => data.nodes.filter((n) => !isInfoNode(n)).length,
+    [data.nodes]
+  );
 
-  const filteredNodes = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return data.nodes.filter((n) => {
-      if (activeSubFilter !== "__all__" && n.sub !== activeSubFilter) return false;
-      if (!q) return true;
-      return (n.name + " " + n.addr + " " + n.proto).toLowerCase().includes(q);
-    });
-  }, [data.nodes, activeSubFilter, query]);
+  const sections = useMemo(() => {
+    const matchNode = (n: Node) =>
+      !q || (n.name + " " + n.addr + " " + n.proto).toLowerCase().includes(q);
+
+    const out: Array<{
+      id: string;
+      title: string;
+      sub?: Sub;
+      infoNodes: Node[];
+      nodes: Node[];
+    }> = [];
+
+    for (const s of data.subs) {
+      const allForSub = data.nodes.filter((n) => n.sub === s.id);
+      const infoNodes = q ? [] : allForSub.filter((n) => isInfoNode(n));
+      const nodes = allForSub.filter((n) => !isInfoNode(n) && matchNode(n));
+      if (!q || nodes.length > 0) {
+        out.push({ id: s.id, title: s.name || "Subscription", sub: s, infoNodes, nodes });
+      }
+    }
+    const manual = data.nodes.filter((n) => !n.sub && matchNode(n));
+    if (manual.length > 0) {
+      out.push({ id: "__manual__", title: t("manualSrvs"), infoNodes: [], nodes: manual });
+    }
+    return out;
+  }, [data.subs, data.nodes, q, t]);
 
   const enabledRulesCount = useMemo(
     () => data.rules.filter((r) => r.enabled).length,
@@ -110,6 +168,88 @@ export function ConnectView({
   );
 
   const orbStateClass = `${status.running ? "on" : ""} ${busy ? "busy" : ""}`;
+
+  function toggleSection(id: string) {
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  async function handleRefreshSub(id: string) {
+    if (updatingSub) return;
+    setUpdatingSub(id);
+    try {
+      await onUpdateSub(id);
+    } finally {
+      setUpdatingSub(null);
+    }
+  }
+
+  async function handlePingSection(id: string) {
+    if (pingingSub || pinging) return;
+    setPingingSub(id);
+    try {
+      await onPingSub(id);
+    } finally {
+      setPingingSub(null);
+    }
+  }
+
+  function renderNodeRow(n: Node, allowDelete: boolean) {
+    const selected = !auto && mainGroup?.nodes?.[0] === n.id;
+    const { flag, title } = parseNodeLabel(n);
+    const pingClass =
+      n.ping === undefined || n.ping === 0
+        ? ""
+        : n.ping < 0
+          ? "bad"
+          : n.ping < 300
+            ? "good"
+            : "mid";
+
+    return (
+      <div
+        key={n.id}
+        className={`srv-item ${selected ? "sel" : ""}`}
+        onClick={() => onSelectNode(n.id)}
+        role="button"
+        tabIndex={0}
+      >
+        <div className={`srv-ic ${flag ? "fl" : ""}`}>
+          {flag ?? (n.proto || "?")[0].toUpperCase()}
+        </div>
+        <div className="srv-meta">
+          <div className="srv-name" dir="auto">
+            {title}
+          </div>
+          <div className="srv-sub" dir="ltr">
+            {n.proto} · {n.addr}
+          </div>
+        </div>
+        {n.ping ? (
+          <span className={`ping-badge ${pingClass}`} dir="ltr">
+            {n.ping < 0 ? "✕" : `${n.ping} ms`}
+          </span>
+        ) : null}
+        {selected && (
+          <div className="check-pill">
+            <Check size={14} strokeWidth={3} />
+          </div>
+        )}
+        {allowDelete && (
+          <button
+            type="button"
+            className="icon-act"
+            aria-label={t("del")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeleteNode(n.id);
+            }}
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="view-enter">
@@ -167,22 +307,24 @@ export function ConnectView({
         </div>
       </section>
 
-      {/* Servers section */}
+      {/* Servers section header */}
       <div className="sec-head">
         <h3 className="sec-title">
           {t("srvs")}
-          <span className="sec-badge">{data.nodes.length}</span>
+          <span className="sec-badge">{realNodesCount}</span>
         </h3>
         <div className="sec-actions">
-          <Button
-            size="sm"
-            icon={<Zap size={14} />}
-            loading={pinging}
-            onClick={onPingAll}
-            title={t("pingall")}
-          >
-            {t("pingall")}
-          </Button>
+          {sections.length > 1 && (
+            <Button
+              size="sm"
+              icon={<Zap size={14} />}
+              loading={pinging}
+              onClick={onPingAll}
+              title={t("pingall")}
+            >
+              {t("pingall")}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="filled"
@@ -194,31 +336,8 @@ export function ConnectView({
         </div>
       </div>
 
-      {/* Subscription filter — auto-sizing pills so long names never overflow */}
-      {data.subs.length > 0 && (
-        <div className="filter-strip">
-          <button
-            type="button"
-            className={`pill-chip ${activeSubFilter === "__all__" ? "active" : ""}`}
-            onClick={() => setSubFilter("__all__")}
-          >
-            {t("allsrv")}
-          </button>
-          {data.subs.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`pill-chip ${activeSubFilter === s.id ? "active" : ""}`}
-              onClick={() => setSubFilter(s.id)}
-            >
-              {s.name}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Search field when there are plenty of servers */}
-      {data.nodes.length > 6 && (
+      {realNodesCount > 6 && (
         <div style={{ marginBottom: 10 }}>
           <SearchField
             size="sm"
@@ -251,58 +370,106 @@ export function ConnectView({
           )}
         </div>
 
-        {/* Server cards */}
-        {filteredNodes.length > 0 ? (
-          filteredNodes.map((n) => {
-            const selected = !auto && mainGroup?.nodes?.[0] === n.id;
-            const { flag, title } = parseNodeLabel(n);
-            const pingClass =
-              n.ping === undefined || n.ping === 0
-                ? ""
-                : n.ping < 0
-                  ? "bad"
-                  : n.ping < 300
-                    ? "good"
-                    : "mid";
+        {/* Happ-style vertically stacked subscription / category sections */}
+        {sections.length > 0 ? (
+          sections.map((sec) => {
+            const isCollapsed = !q && Boolean(collapsed[sec.id]);
+            const usage = sec.sub ? formatSubUsage(sec.sub, t("daysShort")) : { text: "", pct: null };
+            const isSectionPinging = pingingSub === sec.id || pinging;
+            const isSectionUpdating = sec.sub ? updatingSub === sec.sub.id : false;
 
             return (
-              <div
-                key={n.id}
-                className={`srv-item ${selected ? "sel" : ""}`}
-                onClick={() => onSelectNode(n.id)}
-                role="button"
-                tabIndex={0}
-              >
-                <div className={`srv-ic ${flag ? "fl" : ""}`}>
-                  {flag ?? (n.proto || "?")[0].toUpperCase()}
-                </div>
-                <div className="srv-meta">
-                  <div className="srv-name">{title}</div>
-                  <div className="srv-sub" dir="ltr">
-                    {n.proto} · {n.addr}
+              <div key={sec.id} className="sub-section">
+                <div
+                  className="sub-sec-head"
+                  onClick={() => toggleSection(sec.id)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <ChevronDown
+                    size={16}
+                    className={`sub-sec-chev ${isCollapsed ? "collapsed" : ""}`}
+                  />
+                  <div className="sub-sec-title-wrap">
+                    <div className="sub-sec-title" dir="auto">
+                      <span>{sec.title}</span>
+                      <span className="sec-badge">{sec.nodes.length}</span>
+                    </div>
+                    {usage.text && (
+                      <div className="sub-sec-usage" dir="ltr">
+                        <span>{usage.text}</span>
+                        {usage.pct !== null && (
+                          <div className="sub-usage-bar">
+                            <div
+                              className={`sub-usage-fill ${usage.pct >= 90 ? "high" : usage.pct >= 75 ? "mid" : ""}`}
+                              style={{ width: `${usage.pct}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Per-section actions: Ping + Update */}
+                  <div className="sub-sec-actions">
+                    <button
+                      type="button"
+                      className={`icon-act ${isSectionPinging ? "pulse" : ""}`}
+                      aria-label={t("pingall")}
+                      title={t("pingall")}
+                      disabled={isSectionPinging}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePingSection(sec.id);
+                      }}
+                    >
+                      {isSectionPinging ? (
+                        <span className="spinner-inline" style={{ width: 13, height: 13, borderWidth: 2 }} />
+                      ) : (
+                        <Zap size={14} />
+                      )}
+                    </button>
+
+                    {sec.sub && (
+                      <button
+                        type="button"
+                        className={`icon-act ${isSectionUpdating ? "spin" : ""}`}
+                        aria-label={t("update")}
+                        title={t("update")}
+                        disabled={isSectionUpdating}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRefreshSub(sec.sub!.id);
+                        }}
+                      >
+                        <RefreshCw size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                {n.ping ? (
-                  <span className={`ping-badge ${pingClass}`} dir="ltr">
-                    {n.ping < 0 ? "✕" : `${n.ping} ms`}
-                  </span>
-                ) : null}
-                {selected && (
-                  <div className="check-pill">
-                    <Check size={14} strokeWidth={3} />
+
+                {sec.sub?.announce && !isCollapsed && (
+                  <div className="sub-sec-announce" dir="auto">
+                    {sec.sub.announce}
                   </div>
                 )}
-                <button
-                  type="button"
-                  className="icon-act"
-                  aria-label={t("del")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteNode(n.id);
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
+
+                {!isCollapsed && sec.infoNodes.length > 0 && (
+                  <div className="sub-info-list">
+                    {sec.infoNodes.map((n) => (
+                      <div key={n.id} className="sub-info-pill" dir="auto">
+                        <Info size={13} className="sub-info-ic" />
+                        <span>{n.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!isCollapsed && (
+                  <div className="sub-sec-nodes">
+                    {sec.nodes.map((n) => renderNodeRow(n, !sec.sub))}
+                  </div>
+                )}
               </div>
             );
           })

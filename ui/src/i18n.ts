@@ -150,6 +150,8 @@ const dict = {
     network: "Network",
     general: "General",
     moreRules: "more",
+    manualSrvs: "Manual servers",
+    daysShort: "d",
   },
   fa: {
     connect: "اتصال",
@@ -300,6 +302,8 @@ const dict = {
     network: "شبکه و پروکسی",
     general: "عمومی",
     moreRules: "مورد دیگر",
+    manualSrvs: "سرورهای دستی",
+    daysShort: "روز",
   },
 } as const;
 

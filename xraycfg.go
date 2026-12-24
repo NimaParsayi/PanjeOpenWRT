@@ -25,6 +25,9 @@ func groupNodes(d *Data, g Group) []Node {
 	seen := map[string]bool{}
 	var out []Node
 	add := func(n Node) {
+		if isInfoNode(n) {
+			return
+		}
 		if !seen[n.ID] {
 			seen[n.ID] = true
 			out = append(out, n)

@@ -24,13 +24,21 @@ type Node struct {
 }
 
 type Sub struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	URL     string `json:"url"`
-	Hours   int    `json:"hours"` // auto-update interval, 0 = manual
-	Updated int64  `json:"updated"`
-	Count   int    `json:"count"`
-	LastErr string `json:"lastErr,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Hours       int    `json:"hours"` // auto-update interval, 0 = manual
+	Updated     int64  `json:"updated"`
+	Count       int    `json:"count"`
+	LastErr     string `json:"lastErr,omitempty"`
+	Announce    string `json:"announce,omitempty"`
+	AnnounceURL string `json:"announceUrl,omitempty"`
+	SupportURL  string `json:"supportUrl,omitempty"`
+	WebPageURL  string `json:"webPageUrl,omitempty"`
+	Upload      int64  `json:"upload,omitempty"`
+	Download    int64  `json:"download,omitempty"`
+	Total       int64  `json:"total,omitempty"`
+	Expire      int64  `json:"expire,omitempty"`
 }
 
 // Group picks outbound node(s) for a rule target.

@@ -130,7 +130,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/nodes/import", s.guard(s.importNodes))
 	mux.HandleFunc("DELETE /api/nodes/{id}", s.guard(s.delNode))
 	mux.HandleFunc("POST /api/nodes/ping", s.guard(func(w http.ResponseWriter, r *http.Request) {
-		s.core.PingAll()
+		var b struct {
+			Sub string `json:"sub"`
+		}
+		_ = decode(r, &b)
+		s.core.PingSub(b.Sub)
 		s.state(w, r)
 	}))
 	mux.HandleFunc("POST /api/subs", s.guard(s.addSub))
