@@ -131,6 +131,17 @@ func BuildXray(d Data) (M, error) {
 	}
 
 	var rules []M
+	var localDomains []string
+	seenLocalDom := map[string]bool{}
+	addLocalDom := func(dom string) {
+		if dom != "" && !seenLocalDom[dom] {
+			seenLocalDom[dom] = true
+			localDomains = append(localDomains, dom)
+		}
+	}
+	addLocalDom("geosite:category-ir")
+	addLocalDom("domain:ir")
+
 	for _, r := range d.Rules {
 		if !r.Enabled {
 			continue
@@ -140,6 +151,11 @@ func BuildXray(d Data) (M, error) {
 			return nil, fmt.Errorf("rule %q: %w", r.Name, err)
 		}
 		doms, ips, port := classify(r.Match)
+		if r.Target == "direct" {
+			for _, dom := range doms {
+				addLocalDom(dom)
+			}
+		}
 		emit := func(k string, v any) {
 			m := M{"type": "field", k: v}
 			for a, b := range tgt {
@@ -165,6 +181,11 @@ func BuildXray(d Data) (M, error) {
 			return nil, fmt.Errorf("default route: %w", err)
 		}
 	}
+	// Block QUIC (UDP 443) for default-proxied traffic so browsers fall back
+	// immediately to TCP/HTTP2 instead of stalling on UDP through proxies.
+	if s.Default != "" && s.Default != "direct" && s.Default != "block" {
+		rules = append(rules, M{"type": "field", "network": "udp", "port": "443", "outboundTag": "block"})
+	}
 	last := M{"type": "field", "network": "tcp,udp"}
 	for a, b := range dt {
 		last[a] = b
@@ -178,6 +199,9 @@ func BuildXray(d Data) (M, error) {
 	}
 	for _, id := range order {
 		n := usedNodes[id]
+		if n.Addr != "" && net.ParseIP(n.Addr) == nil {
+			addLocalDom("full:" + n.Addr)
+		}
 		_, o, err := ParseLink(n.Link)
 		if err != nil {
 			return nil, fmt.Errorf("node %q: %w", n.Name, err)
@@ -218,11 +242,15 @@ func BuildXray(d Data) (M, error) {
 	if len(balancers) > 0 {
 		routing["balancers"] = balancers
 	}
-	dns := M{"queryStrategy": "UseIPv4", "servers": []any{
-		M{"address": orStr(s.LocalDNS, "localhost"), "domains": []string{"geosite:category-ir", "domain:ir"}},
-		orStr(s.DNS, "https://1.1.1.1/dns-query"),
-		"https://8.8.8.8/dns-query",
-	}}
+	remoteDNS := orStr(s.DNS, "https://1.1.1.1/dns-query")
+	dnsServers := []any{
+		M{"address": orStr(s.LocalDNS, "localhost"), "domains": localDomains, "skipFallback": true},
+		remoteDNS,
+	}
+	if remoteDNS != "https://8.8.8.8/dns-query" {
+		dnsServers = append(dnsServers, "https://8.8.8.8/dns-query")
+	}
+	dns := M{"queryStrategy": "UseIPv4", "servers": dnsServers}
 	cfg := M{
 		"log":       M{"loglevel": orStr(s.LogLevel, "warning")},
 		"dns":       dns,
@@ -232,7 +260,7 @@ func BuildXray(d Data) (M, error) {
 	}
 	if needObs {
 		cfg["observatory"] = M{"subjectSelector": []string{"n-"},
-			"probeUrl": "https://www.gstatic.com/generate_204", "probeInterval": "60s", "enableConcurrency": true}
+			"probeUrl": "https://www.gstatic.com/generate_204", "probeInterval": "20s", "enableConcurrency": true}
 	}
 	return cfg, nil
 }

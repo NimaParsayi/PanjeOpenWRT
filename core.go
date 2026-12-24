@@ -199,7 +199,11 @@ func (c *Core) setupFirewall(s Settings) error {
  chain prerouting {
   type filter hook prerouting priority mangle; policy accept;
   iifname != "%[1]s" return
+  udp dport 53 return
+  tcp dport 53 return
   fib daddr type { local, broadcast, multicast } return
+  ip daddr { 10.10.34.34, 10.10.34.35, 10.10.34.36 } meta l4proto tcp meta mark set 1 tproxy ip to :%[2]s accept
+  ip daddr { 10.10.34.34, 10.10.34.35, 10.10.34.36 } meta l4proto udp meta mark set 1 tproxy ip to :%[2]s accept
   ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } return
   meta nfproto ipv4 meta l4proto tcp meta mark set 1 tproxy ip to :%[2]s accept
   meta nfproto ipv4 meta l4proto udp meta mark set 1 tproxy ip to :%[2]s accept
